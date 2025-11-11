@@ -66,7 +66,7 @@ public class Chunk : MonoBehaviour
     
     private Voxel.VoxelType DetermineVoxelType(float x, float y, float z)
     {
-        float noiseValue = GlobalNoise.GetGlobalNoiseValue(x, z, World.Instance.noiseArray);
+        float noiseValue = GlobalNoise.GetNoisePoint((int)x, (int)z);
 
         //Normalize noise value from -1 to 1 into 0 to 1
         float normalizedNoiseValue = (noiseValue + 1) / 2;

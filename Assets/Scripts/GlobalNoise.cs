@@ -15,8 +15,8 @@ public static class GlobalNoise
 
         return noise;
     }
-    
-    public static float GetGlobalNoiseValue(float globalX, float globalZ, float [,] globalNoiseMap)
+
+    public static float GetGlobalNoiseValue(float globalX, float globalZ, float[,] globalNoiseMap)
     {
         //Convery global coordinates to noise map indices
         int noiseMapX = (int)globalX % globalNoiseMap.GetLength(0);
@@ -30,5 +30,17 @@ public static class GlobalNoise
             return 0f;
         }
         else return globalNoiseMap[noiseMapX, noiseMapZ];
+    }
+
+    public static float GetNoisePoint(int x, int z)
+    {
+        float scale = World.Instance.noiseScale;
+        float noise = Noise.CalcPixel2D(x, z, scale);
+        return noise;
+    }
+    
+    public static void SetSeed()
+    {
+        Noise.Seed = World.Instance.noiseSeed;
     }
 }
