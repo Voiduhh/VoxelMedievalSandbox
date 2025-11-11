@@ -16,16 +16,25 @@ public class PlayerInputManager : MonoBehaviour
     [SerializeField] private string lookActionName = "Look";
     [SerializeField] private string jumpActionName = "Jump";
     [SerializeField] private string sprintActionName = "Sprint";
+    [SerializeField] private string crouchActionName = "Crouch";
+   
+    [SerializeField] private string flyActionName = "Fly";
 
     private InputAction moveAction;
     private InputAction lookAction;
     private InputAction jumpAction;
     private InputAction sprintAction;
+    private InputAction crouchAction;
+
+    
+    private InputAction flyAction;
 
     public Vector2 MoveInput { get; private set; }
     public Vector2 LookInput { get; private set; }
     public bool JumpInput { get; private set; }
     public float SprintInput { get; private set; }
+    public bool CrouchInput { get; private set; }
+    public bool FlyInput { get; private set; }
 
     public static PlayerInputManager Instance { get; private set; }
 
@@ -34,7 +43,6 @@ public class PlayerInputManager : MonoBehaviour
         if (Instance == null)
         {
             Instance = this;
-            DontDestroyOnLoad(gameObject);
         }
         else
         {
@@ -47,6 +55,8 @@ public class PlayerInputManager : MonoBehaviour
         lookAction = playerControls.FindActionMap(actionMapName).FindAction(lookActionName);
         jumpAction = playerControls.FindActionMap(actionMapName).FindAction(jumpActionName);
         sprintAction = playerControls.FindActionMap(actionMapName).FindAction(sprintActionName);
+        crouchAction = playerControls.FindActionMap(actionMapName).FindAction(crouchActionName);
+        flyAction = playerControls.FindActionMap(actionMapName).FindAction(flyActionName);
 
         RegisterInputActions();
     }
@@ -62,6 +72,12 @@ public class PlayerInputManager : MonoBehaviour
         jumpAction.performed += ctx => JumpInput = true;
         jumpAction.canceled += ctx => JumpInput = false;
 
+        crouchAction.performed += ctx => CrouchInput = true;
+        crouchAction.canceled += ctx => CrouchInput = false;
+
+        flyAction.performed += ctx => FlyInput = true;
+        flyAction.canceled += ctx => FlyInput = false;
+
         sprintAction.performed += ctx => SprintInput = ctx.ReadValue<float>();
         sprintAction.canceled += ctx => SprintInput = 0f;
     }
@@ -73,6 +89,8 @@ public class PlayerInputManager : MonoBehaviour
         lookAction.Enable();
         jumpAction.Enable();
         sprintAction.Enable();
+        crouchAction.Enable();
+        flyAction.Enable();
     }
     //Disable on unload
     private void OnDisable()
@@ -81,6 +99,8 @@ public class PlayerInputManager : MonoBehaviour
         lookAction.Disable();
         jumpAction.Disable();
         sprintAction.Disable();
+        crouchAction.Disable();
+        flyAction.Disable();
     }
 
 }

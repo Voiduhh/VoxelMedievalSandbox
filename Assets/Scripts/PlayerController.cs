@@ -5,20 +5,21 @@ public class PlayerController : MonoBehaviour
 {
 
     public CharacterController characterController;
-    public Transform cameraTransform;
-
     private PlayerInputManager inputManager;
-
+    private Transform playerTransform;
+    [Header("Player Movement Settings")]
     public float speed = 5.0f;
     public float gravity = -9.81f;
-    public float jumpHeight = 2f;
-
+    public float jumpHeight = 1f;
+    [Header("Player Flying Settings")]
+    public float flySpeed = 10.0f;
+    private bool isFlying = false;
     private Vector3 playerVelocity;
     private bool isGrounded;
 
     void Awake()
     {
-        characterController = gameObject.AddComponent<CharacterController>();
+        characterController = gameObject.GetComponent<CharacterController>();
         inputManager = PlayerInputManager.Instance;
     }
 
@@ -26,12 +27,28 @@ public class PlayerController : MonoBehaviour
     void Start()
     {
         SetPlayerCenter();
+        playerTransform = transform;
+        Cursor.visible = false;
+        Cursor.lockState = CursorLockMode.Locked;
     }
 
     // Update is called once per frame
     void Update()
     {
-        PlayerMove();
+        if (inputManager.FlyInput)
+        {
+            isFlying = !isFlying;
+            characterController.enabled = !isFlying;
+        }
+
+        if (isFlying)
+        {
+            Flying();
+        }
+        else
+        {
+            PlayerMove();
+        }
     }
 
     void SetPlayerCenter()
@@ -55,29 +72,42 @@ public class PlayerController : MonoBehaviour
         //Set player position above the terrain
         transform.position = new Vector3(worldCenterX, maxHeight, worldCenterZ);
     }
-    
+
     void PlayerMove()
     {
         isGrounded = characterController.isGrounded;
         if (isGrounded && playerVelocity.y < 0)
         {
-            playerVelocity.y = 0f;
+            playerVelocity.y = -2f; // Small negative value to keep the player grounded
         }
 
-        Vector3 move = new Vector3(inputManager.MoveInput.x, 0, inputManager.MoveInput.y);
+        Vector2 moveInput = inputManager.MoveInput;
+        Vector3 move = transform.right * moveInput.x + transform.forward * moveInput.y;
 
-        move = cameraTransform.forward * move.z + cameraTransform.right * move.x;
-        move.y = 0f; // Prevent moving up/down when looking up/down
+        characterController.Move(move * speed * Time.deltaTime);
 
-        characterController.Move(move * Time.deltaTime * speed);
-
-        //Change the height position of player
         if (inputManager.JumpInput && isGrounded)
         {
-            playerVelocity.y += Mathf.Sqrt(jumpHeight * -3f * gravity);
+            playerVelocity.y = Mathf.Sqrt(jumpHeight * -2f * gravity);
         }
 
         playerVelocity.y += gravity * Time.deltaTime;
         characterController.Move(playerVelocity * Time.deltaTime);
+    }
+
+    void Flying()
+    {
+        float x = inputManager.MoveInput.x;
+        float z = inputManager.MoveInput.y;
+        float y = inputManager.JumpInput ? 1 : inputManager.CrouchInput ? -1 : 0;
+
+        Vector3 flyDirection = (transform.right * x + transform.forward * z + transform.up * y).normalized;
+
+        transform.position += flyDirection * flySpeed * Time.deltaTime;
+    }
+    //Returns the player's current position
+    public Vector3 GetPlayerPosition()
+    {
+        return playerTransform.position;
     }
 }
