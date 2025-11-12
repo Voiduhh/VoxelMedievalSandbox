@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using UnityEngine;
 
 public class World : MonoBehaviour
@@ -18,6 +19,23 @@ public class World : MonoBehaviour
     Vector3 playerPosition;
     [Header("Chunk Management Settings")]
     [SerializeField][Range(1, 200)] private int loadRadius = 10;
+    [SerializeField] private int chunkUpdateInterval = 5; // in frames
+    private int chunksMovedCount = 0;
+    private Vector3Int lastPlayerChunkCoord;
+    private bool justLoaded = true;
+    private Queue<Vector3> chunksToLoad = new Queue<Vector3>();
+    //Number of chunks to load per frame
+    private int chunksLoadingPerFrame = 4;
+    //Load interval in frames
+    private int loadInterval = 4;
+    private int frameCounter = 0;
+    
+    private Queue<Vector3> chunksToUnload = new Queue<Vector3>();
+    //Number of chunks to load per frame
+    private int chunksUnloadingPerFrame = 4;
+    //Load interval in frames
+    private int unloadInterval = 5;
+    private int frameUnloadCounter = 0;
 
     void Awake()
     {
@@ -39,13 +57,17 @@ public class World : MonoBehaviour
     {
         GlobalNoise.SetSeed();
         playerController = FindAnyObjectByType<PlayerController>();
+        lastPlayerChunkCoord = Vector3Int.zero;
         chunks = new Dictionary<Vector3, Chunk>();
+        ChunkPoolManager.Instance.PopulateInitialPool();
     }
 
     void Update()
     {
         playerPosition = playerController.GetPlayerPosition();
         UpdateChunks(playerPosition);
+        ProcessChunkLoadingQueue();
+        ProcessChunkUnloadingQueue();
     }
 
     private void GenerateWorld()
@@ -90,10 +112,20 @@ public class World : MonoBehaviour
             Mathf.FloorToInt(playerPosition.y / chunkSize),
             Mathf.FloorToInt(playerPosition.z / chunkSize)
         );
-
-        //Load chunks around the player within a certain radius and unload distant chunks
-        LoadChunksAroundPlayer(playerChunkCoord);
-        UnloadDistantChunks(playerChunkCoord);
+        //Check if player has moved to a new chunk
+        if (!playerChunkCoord.Equals(lastPlayerChunkCoord))
+        {
+            if (chunksMovedCount >= chunkUpdateInterval || justLoaded)
+            {
+                //Load chunks around the player within a certain radius and unload distant chunks
+                LoadChunksAroundPlayer(playerChunkCoord);
+                UnloadDistantChunks(playerChunkCoord);
+                justLoaded = false;
+                chunksMovedCount = 0;
+            }
+            lastPlayerChunkCoord = playerChunkCoord;
+            chunksMovedCount++;
+        }
     }
     void LoadChunksAroundPlayer(Vector3Int centerChunkCoords)
     {
@@ -109,13 +141,7 @@ public class World : MonoBehaviour
                 );
                 if (!chunks.ContainsKey(chunkPosition))
                 {
-                    GameObject newChunkObject = new GameObject($"Chunk_{chunkCoord.x}_{chunkCoord.y}_{chunkCoord.z}");
-                    newChunkObject.transform.position = chunkPosition;
-                    newChunkObject.transform.parent = this.transform;
-
-                    Chunk newChunk = newChunkObject.AddComponent<Chunk>();
-                    newChunk.InitializeChunk(chunkSize);
-                    chunks.Add(chunkPosition, newChunk);
+                    chunksToLoad.Enqueue(chunkPosition);
                 }
             }
         }
@@ -126,23 +152,55 @@ public class World : MonoBehaviour
 
         foreach (var chunk in chunks)
         {
-            Vector3 chunkPosition = chunk.Key;
             Vector3Int chunkCoord = new Vector3Int(
-                Mathf.FloorToInt(chunkPosition.x / chunkSize),
-                Mathf.FloorToInt(chunkPosition.y / chunkSize),
-                Mathf.FloorToInt(chunkPosition.z / chunkSize)
+                Mathf.FloorToInt(chunk.Key.x / chunkSize),
+                Mathf.FloorToInt(chunk.Key.y / chunkSize),
+                Mathf.FloorToInt(chunk.Key.z / chunkSize)
             );
-
             if (Vector3Int.Distance(chunkCoord, centerChunkCoords) > loadRadius)
             {
-                chunksToRemove.Add(chunkPosition);
+                chunksToUnload.Enqueue(chunk.Key);
             }
         }
-
-        foreach (var chunkPos in chunksToRemove)
+    }
+    void ProcessChunkLoadingQueue()
+    {
+        frameCounter++;
+        if (frameCounter % loadInterval == 0)
         {
-            Destroy(chunks[chunkPos].gameObject);
-            chunks.Remove(chunkPos);
+            for (int i = 0; i < chunksLoadingPerFrame && chunksToLoad.Count > 0; i++)
+            {
+                Vector3 chunkPosition = chunksToLoad.Dequeue();
+                if (!chunks.ContainsKey(chunkPosition))
+                {
+                    Chunk chunk = ChunkPoolManager.Instance.GetChunkFromPool();
+                    chunk.transform.position = chunkPosition;
+                    chunk.gameObject.SetActive(true);
+                    chunk.InitializeChunk(chunkSize);
+                    chunks.Add(chunkPosition, chunk);
+                }
+            }
+        }
+    }
+    void ProcessChunkUnloadingQueue()
+    {
+        if(chunksToUnload.Count > 0)
+        {
+            frameUnloadCounter++;
+            if (frameUnloadCounter % unloadInterval == 0)
+            {
+                int chunksToProcess = Math.Min(chunksUnloadingPerFrame, chunksToUnload.Count);
+                for (int i = 0; i < chunksToProcess; i++)
+                {
+                    Vector3 chunkPosition = chunksToUnload.Dequeue();
+                    Chunk chunkToUnload = GetChunkAt(chunkPosition);
+                    if (chunkToUnload != null)
+                    {
+                        ChunkPoolManager.Instance.ReturnChunkToPool(chunkToUnload);
+                        chunks.Remove(chunkPosition);
+                    }
+                }
+            }
         }
     }
 }

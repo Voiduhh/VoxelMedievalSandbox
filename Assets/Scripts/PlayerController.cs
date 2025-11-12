@@ -20,12 +20,12 @@ public class PlayerController : MonoBehaviour
     void Awake()
     {
         characterController = gameObject.GetComponent<CharacterController>();
-        inputManager = PlayerInputManager.Instance;
     }
 
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
     {
+        inputManager = PlayerInputManager.Instance;
         SetPlayerCenter();
         playerTransform = transform;
         Cursor.visible = false;
