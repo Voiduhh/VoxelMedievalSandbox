@@ -1,12 +1,14 @@
 using SimplexNoise;
 using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Jobs;
 using UnityEngine;
 
 public class Chunk : MonoBehaviour
 {
     private Voxel[,,] voxels;
     private int chunkSize = 16;
-    
+
     private List<Vector3> vertices = new List<Vector3>();
     private List<int> triangles = new List<int>();
 
@@ -17,38 +19,59 @@ public class Chunk : MonoBehaviour
 
     private MeshCollider meshCollider;
 
-    void Start()
-    {
-        //Initialize components
-        meshFilter = gameObject.AddComponent<MeshFilter>();
-        meshRenderer = gameObject.AddComponent<MeshRenderer>();
-        meshCollider = gameObject.AddComponent<MeshCollider>();
-
-        //Generate the mesh
-        GenerateMesh();
-    }
-
     private void GenerateMesh()
     {
+        // Clear lists before generating mesh
+        vertices.Clear();
+        triangles.Clear();
+        uvs.Clear();
+
+        // Check if voxels are initialized
+        if (voxels == null)
+        {
+            Debug.LogWarning("Attempted to generate mesh before voxels were initialized!");
+            return;
+        }
+
         //Make sure voxels are initialized
         IterateVoxels();
 
-        Mesh mesh = new Mesh();
-        mesh.vertices = vertices.ToArray();
-        mesh.triangles = triangles.ToArray();
-        mesh.uv = uvs.ToArray();
+        if (vertices.Count > 0)
+        {
+            Mesh mesh = meshFilter.mesh;
+            if (mesh == null)
+            {
+                mesh = new Mesh();
+            }
+            else
+            {
+                mesh.Clear();
+            }
 
-        //Important for lighting
-        mesh.RecalculateNormals();
+            mesh.vertices = vertices.ToArray();
+            mesh.triangles = triangles.ToArray();
+            mesh.uv = uvs.ToArray();
 
-        meshFilter.mesh = mesh;
-        meshCollider.sharedMesh = mesh;
+            //Important for lighting
+            mesh.RecalculateNormals();
 
-        //Apply a basic material
-        meshRenderer.material = World.Instance.voxelMaterial;
+            meshFilter.mesh = mesh;
+            meshCollider.sharedMesh = mesh;
+
+            //Apply a basic material
+            meshRenderer.material = World.Instance.voxelMaterial;
+        }
+        else
+        {
+            // If there are no vertices, clear the mesh
+            if (meshFilter.mesh != null)
+            {
+                meshFilter.mesh.Clear();
+            }
+        }
     }
 
-    private void InitializeVoxels()
+    private void InitializeVoxels(NativeArray<Voxel> voxelData)
     {
         for (int x = 0; x < chunkSize; x++)
         {
@@ -56,28 +79,38 @@ public class Chunk : MonoBehaviour
             {
                 for (int z = 0; z < chunkSize; z++)
                 {
+                    int index = x * chunkSize * chunkSize + y * chunkSize + z;
+                    Voxel voxel = voxelData[index];
+
                     Vector3 worldPos = transform.position + new Vector3(x, y, z);
-                    Voxel.VoxelType type = DetermineVoxelType(worldPos.x, worldPos.y, worldPos.z);
-                    voxels[x, y, z] = new Voxel(worldPos, type, type != Voxel.VoxelType.Air);
+
+                    voxels[x, y, z] = new Voxel(worldPos, voxel.Type, voxel.IsActive);
                 }
             }
         }
     }
-    
-    private Voxel.VoxelType DetermineVoxelType(float x, float y, float z)
+
+    private void GenerateVoxelData(Vector3 chunkWorldPosition)
     {
-        float noiseValue = GlobalNoise.GetNoisePoint((int)x, (int)z);
+        //This method can be expanded to use jobs for better performance
+        int totalVoxels = chunkSize * chunkSize * chunkSize;
+        NativeArray<Voxel> voxelArray = new NativeArray<Voxel>(totalVoxels, Allocator.TempJob);
 
-        //Normalize noise value from -1 to 1 into 0 to 1
-        float normalizedNoiseValue = (noiseValue + 1) / 2;
+        VoxelTypeDeterminationJob voxelJob = new VoxelTypeDeterminationJob
+        {
+            voxels = voxelArray,
+            chunkSize = this.chunkSize,
+            maxHeight = World.Instance.maxHeight,
+            noiseScale = World.Instance.noiseScale,
+            chunkPosition = chunkWorldPosition
+        };
 
-        //Calculate max height based on normalized noise
-        float maxHeight = normalizedNoiseValue * World.Instance.maxHeight;
+        JobHandle jobHandle = voxelJob.Schedule();
+        jobHandle.Complete();
 
-        if (y <= maxHeight)
-            return Voxel.VoxelType.Grass;
-        else 
-            return Voxel.VoxelType.Air;
+        //Use voxel data to initialize voxels
+        InitializeVoxels(voxelArray);
+        voxelArray.Dispose();
     }
 
     public void IterateVoxels()
@@ -184,7 +217,29 @@ public class Chunk : MonoBehaviour
     {
         this.chunkSize = size;
         voxels = new Voxel[size, size, size];
-        InitializeVoxels();
+        GenerateVoxelData(transform.position);
+
+        // Ensure mesh components exist
+        if (meshFilter == null)
+        {
+            meshFilter = gameObject.GetComponent<MeshFilter>();
+            if (meshFilter == null)
+                meshFilter = gameObject.AddComponent<MeshFilter>();
+        }
+        if (meshRenderer == null)
+        {
+            meshRenderer = gameObject.GetComponent<MeshRenderer>();
+            if (meshRenderer == null)
+                meshRenderer = gameObject.AddComponent<MeshRenderer>();
+        }
+        if (meshCollider == null)
+        {
+            meshCollider = gameObject.GetComponent<MeshCollider>();
+            if (meshCollider == null)
+                meshCollider = gameObject.AddComponent<MeshCollider>();
+        }
+
+        GenerateMesh();
     }
 
     private void ProcessVoxel(int x, int y, int z)
@@ -262,5 +317,21 @@ public class Chunk : MonoBehaviour
             return false; // Out of bounds
         }
         return voxels[x, y, z].IsActive;
+    }
+
+    public void ResetChunk()
+    {
+        // Clear existing data
+        voxels = new Voxel[chunkSize, chunkSize, chunkSize];
+
+        //Clear mesh data
+        if (meshFilter != null && meshFilter.sharedMesh != null)
+        {
+            meshFilter.sharedMesh.Clear();
+            vertices.Clear();
+            triangles.Clear();
+            uvs.Clear();
+        }
+
     }
 }
